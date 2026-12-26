@@ -1,142 +1,113 @@
-# Lucky Cat: a multi-tenant restaurant SaaS (case study)
+# Lucky Cat
 
-![type: case study](https://img.shields.io/badge/type-case%20study-informational)
-![license: all rights reserved](https://img.shields.io/badge/license-all%20rights%20reserved-lightgrey)
+Ordering and counter software for small restaurants and takeaways: customers order from their phone, and the shop runs the kitchen and the till from one screen.
 
-A write-up of how Lucky Cat is built. Lucky Cat is a multi-tenant SaaS I designed and built as one developer, directing AI coding agents (Claude Code, Codex).
+<picture>
+  <source media="(max-width: 600px)" srcset="assets/hero-mobile.webp">
+  <img src="assets/hero.webp" alt="The public Tillr and Ownly demo. On the Ownly shop dashboard, a delivery order from the Tillr demo waits under To start, with one order cooking and one ready. On wider screens, the Tillr menu sits beside it on a phone with two items in the basket.">
+</picture>
 
-> Source is private, because it is a commercial product. This is the story of how it
-> is built: the problem, the architecture, and the decisions. Screenshots and a system
-> diagram, no product code.
+*Sample data from the public demo.*
+
+**The problem.** An ordering site, a stock spreadsheet and a staff rota that do not talk to each other.<br>
+**What I built.** Two apps on one backend. Customers order in **Tillr**; the shop runs orders, menu, stock, rota and payroll in **Ownly**. I designed and built it as one developer, directing AI coding agents (Claude Code, Codex).<br>
+**The decision that shapes it.** One database serves every restaurant, and the database itself keeps each one's data apart (Postgres Row-Level Security), not only the app code. My own security review found [three ways around that](#security), now closed.
+
+**[Order in the Tillr demo](https://luckycat.ie/demo/tillr)** · **[See it arrive in the Ownly demo](https://luckycat.ie/demo/ownly)** · [Product page](https://luckycat.ie/restaurants) · [hello@augbastos.dev](mailto:hello@augbastos.dev)
+
+Use the same browser for both demos and your order shows up on the shop's board. No account or card needed, and the demo order stays in your browser. The Ownly demo opens the dashboard, orders, menu and reports.
+
+This is a case study. The source is private, because it is a commercial product, so there is no product code here.
 
 ## Status
 
 > The system is deployed. Stripe is in live mode, and the card payment was tested end to
-> end with a real €1 payment of my own. The architecture, the security review and the
-> migration drift described in this repository all come from that deployed system.
+> end with a real €1 payment of my own. The architecture and the security review described
+> here come from that deployed system.
 
-## What it does
-
-Two connected apps on one backend:
-
-- **Ownly** — the owner/manager app: shifts and payroll, stock with auto-deduction, a cash-up flow, and a live orders board.
-- **Tillr** — the customer ordering PWA: menu, cart, checkout, and real-time order tracking.
-
-Small restaurants get squeezed between clunky, expensive POS suites and a pile of
-disconnected tools (a separate ordering site, a spreadsheet for stock, another for
-rota, a card terminal that doesn't talk to any of them). I wanted one system where a
-customer's order deducts stock, feeds the owner's live board, and settles a real
-split payment — without the owner touching four dashboards.
-
-## Architecture
+## How it works
 
 ```mermaid
 flowchart TD
-    subgraph Clients
-        T[Tillr PWA<br/>customer ordering]
-        O[Ownly<br/>owner dashboard]
-    end
+    C["Customer's phone<br/>Tillr"]
+    F["Edge Functions"]
+    D[("Postgres<br/>Row-Level Security")]
+    S["Stripe Connect"]
+    O["Shop screen<br/>Ownly"]
 
-    subgraph Cloudflare
-        CF[Pages + Workers<br/>static apps + edge routing]
-    end
-
-    subgraph Supabase
-        PG[(Postgres + RLS)]
-        EF[Edge Functions<br/>orders · payments · webhooks]
-        RT[Realtime<br/>live order board]
-    end
-
-    S[Stripe Connect<br/>split payments]
-
-    T --> CF --> EF
-    O --> CF --> EF
-    EF --> PG
-    PG --> RT --> O
-    EF --> S
-    S -->|webhook| EF
+    C -->|saves the order| D
+    C -->|asks to pay| F
+    F -->|prices it from the menu| D
+    F -->|creates the charge| S
+    S -->|signed webhook| F
+    D <-->|live orders and status| O
 ```
 
-**One database, many tenants.** The design uses `store_id` and Postgres
-**Row-Level Security** to restrict tenant access in the database. Isolation also depends
-on the roles, grants, and API paths involved; the [audit](docs/security-audit.md) found a function that
-allowed cross-tenant stock changes. The same schema serves a demo store and any
-future tenant, selected by an environment variable per deployment.
+- **A restaurant is data, not a fork.** A new store is a row and its settings. Store data carries a `store_id`, and database policies check it.
+- **The server sets the price.** The browser's total is never trusted. The payment function prices every line again from the menu, rechecks coupons and refuses a total that is too low.
+- **The charge sits on the restaurant's own account.** The payment function creates it there through Stripe Connect, with a platform fee to Lucky Cat, and signed webhooks mark the order paid. Automated tests cover the split.
+- **AI suggests, people decide.** In Ownly, one button asks Claude for suggestions based on the last 30 days of sales. Another drafts menu description translations with Gemini, and the owner reviews them before saving. Neither changes the shop's data on its own.
 
-**Payments on a live rail.** Stripe **Connect** is wired to take the customer's card and
-split it — a platform fee to Lucky Cat, the rest to the restaurant — reconciled by signed
-webhooks. Stripe is in live mode and the card rail has been exercised end to end with a
-real €1 payment of my own; the split to a connected account is covered by
-automated tests against a mocked Stripe.
+<picture>
+  <source media="(max-width: 600px)" srcset="assets/tillr-order-mobile.webp">
+  <img src="assets/tillr-order.webp" alt="From the Tillr demo: the menu with photos and prices and, on wider screens, the order confirmation with a sample status from received to delivered.">
+</picture>
 
-**Edge-first.** The apps are static builds on **Cloudflare Pages**, with backend logic in
-**Supabase Edge Functions** and Postgres.
+*The customer's side: pick from the menu, then follow the order.*
 
-### Tenant isolation, illustrated
+<picture>
+  <source media="(max-width: 600px)" srcset="assets/ownly-menu-mobile.webp">
+  <img src="assets/ownly-menu.webp" alt="The Ownly menu screen listing dishes with category, price, VAT rate and an availability switch. Cheesecake is switched off.">
+</picture>
 
-```mermaid
-flowchart LR
-    subgraph DB["Postgres — one physical table"]
-        RowA[("orders row<br/>store_id = A")]
-        RowB[("orders row<br/>store_id = B")]
-    end
+*The shop's side: one switch takes a dish off sale.*
 
-    ReqA["Request, authenticated<br/>as Store A"] -->|"RLS: store_id = A"| RowA
-    ReqB["Request, authenticated<br/>as Store B"] -->|"RLS: store_id = B"| RowB
-    ReqA -.->|blocked by RLS| RowB
-    ReqB -.->|blocked by RLS| RowA
-```
+## Three things that broke
 
-*Same table, same schema, every tenant: RLS scopes each row to its store. Functions and
-column grants are a separate surface, covered in the [security audit notes](docs/security-audit.md).*
+### A cancelled order could come back
 
-### Stack
+- **What was wrong:** a payment arriving after the shop had cancelled an order would put it back in the kitchen queue and use up stock and loyalty points.
+- **Why:** the payment webhook treated every successful payment as a live order.
+- **What I changed:** the webhook now records the money and leaves the order cancelled. The shop is warned and chooses to refund or prepare it. "Prepare" checks Stripe for refunds before and after, and moves the order with one conditional update, so two taps count once. A declined card followed by a successful retry still returns to the queue.
+- **How I proved it:** tests with a simulated Stripe and database cover the late payment, a redelivered event, a refund that lands halfway and two taps at once.
 
-| Layer | Technology |
+### Security tests that passed without running
+
+- **What broke:** a CI step meant to run 17 access-control tests skipped all of them and showed green.
+- **Why:** the step was given no credentials, and the suite skips itself when it has none. That is right on a laptop and wrong in CI.
+- **What I changed:** the step now gets the credentials, and a missing one makes CI fail.
+- **How I proved it:** I found it by reading the job log, not the job colour. A sentinel test now fails in CI whenever a credential is missing.
+
+### A public demo that wrote to the production database
+
+- **What broke:** finishing a demo order created an anonymous user and order rows in production. With writes blocked, the visitor got an error instead of a confirmation.
+- **Why:** the demo went through the same checkout calls as a real order.
+- **What I changed:** the demo checkout now runs entirely in the browser and hands the order to the Ownly demo through local storage.
+- **How I proved it:** a test checks that the demo checkout module does not import the database client. A network log of a full demo order on the public site shows no write request and no call to the database API.
+
+## Security
+
+I reviewed the deployed system against its real database grants and API, not only the code. Three holes I closed:
+
+- A session, even the anonymous one a customer gets by opening a menu, could attach itself to another restaurant.
+- A signed-in session could change another restaurant's stock.
+- A store owner could change their own billing plan.
+
+[How each one worked and how it was fixed](docs/security-audit.md)
+
+## Stack
+
+| Part | Technology |
 |---|---|
-| Database | Postgres + Row-Level Security |
-| Backend | Supabase Edge Functions, Realtime |
+| Tillr (customer) | React, TypeScript, Vite |
+| Ownly (shop) | HTML, CSS and JavaScript, installable, with a service worker |
+| Backend | Supabase: Postgres with Row-Level Security, Edge Functions on Deno, Realtime |
 | Payments | Stripe Connect |
-| Frontend | TypeScript / React, PWA |
+| AI | Claude (Anthropic API), Gemini |
 | Hosting | Cloudflare Pages |
+| Tests | Deno, Vitest, Playwright |
 
-## Screenshots
-
-| Ownly — owner dashboard | Tillr — customer ordering |
-|---|---|
-| ![Ownly navigation drawer over the owner dashboard](assets/ownly-app.png) | ![Tillr demo ordering screen with delivery, takeaway, and dine-in options](assets/tillr-app.png) |
-
-## How to read this repo
-
-There is nothing to install, run or test. The repo holds this write-up, two screenshots, a licence and one merge-check workflow.
-
-| Path | What it is |
-|---|---|
-| `README.md` | This page |
-| `docs/decisions.md` | Design decisions |
-| `docs/security-audit.md` | What a security audit found, and fixed |
-| `assets/` | The two screenshots shown above |
-| `.github/workflows/ci.yml` | The merge checks, described below |
-| `LICENSE` | All rights reserved |
-
-## Pull request safety check
-
-The `Safety` job of the `CI` workflow runs on pull requests. It fails the PR with "needs owner" in three cases:
-
-- a secret is introduced by the PR's commits (checked with gitleaks);
-- a changed path matches a rule in `.github/safety-critical.txt` on the base branch. That file is not in the repo yet, so no rule from it applies;
-- the PR changes `.github/scripts/safety.sh`, `.github/safety-critical.txt` or `.github/workflows/ci.yml`.
-
-The policy script runs from the base revision, never the PR's copy. `CI passed` aggregates the jobs and is the other required check.
-
-## Deeper docs
-
-- [Design decisions](docs/decisions.md)
-- [What a security audit found, and fixed](docs/security-audit.md)
-
-Product page: [luckycat.ie/restaurants](https://luckycat.ie/restaurants)
-
-More work: [augbastos.dev](https://augbastos.dev)
+More detail: [design decisions](docs/decisions.md) and the [security review](docs/security-audit.md). More of my work: [augbastos.dev](https://augbastos.dev)
 
 ## Licence
 
