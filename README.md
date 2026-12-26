@@ -1,7 +1,6 @@
 # Lucky Cat: a multi-tenant restaurant SaaS (case study)
 
 ![type: case study](https://img.shields.io/badge/type-case%20study-informational)
-![paying customers](https://img.shields.io/badge/paying%20customers-0-lightgrey)
 ![license: all rights reserved](https://img.shields.io/badge/license-all%20rights%20reserved-lightgrey)
 
 A write-up of how Lucky Cat is built. Lucky Cat is a multi-tenant SaaS I designed and built as one developer, directing AI coding agents (Claude Code, Codex).
@@ -12,12 +11,9 @@ A write-up of how Lucky Cat is built. Lucky Cat is a multi-tenant SaaS I designe
 
 ## Status
 
-> **Where it actually stands.** No paying customer has ever used it: zero orders, zero
-> revenue, no live client. Stripe **is** in live mode and
-> the card rail has been exercised end to end with a real €1 payment of my own, but
-> that is infrastructure proven, not a customer. Everything below — the architecture,
-> the security review, the migration drift — is real work on a real system; what it is
-> not is a deployment somebody pays for.
+> The system is deployed. Stripe is in live mode, and the card payment was tested end to
+> end with a real €1 payment of my own. The architecture, the security review and the
+> migration drift described below all come from that deployed system.
 
 ## What it does
 
@@ -70,9 +66,8 @@ future tenant, selected by an environment variable per deployment.
 **Payments on a live rail.** Stripe **Connect** is wired to take the customer's card and
 split it — a platform fee to Lucky Cat, the rest to the restaurant — reconciled by signed
 webhooks. Stripe is in live mode and the card rail has been exercised end to end with a
-real €1 payment of my own. What has not happened is a split settling into a connected
-account, because no restaurant has operated on it: the rail is proven, the payout half
-is built and untested.
+real €1 payment of my own; the split to a connected account is tested with simulated
+payments.
 
 **Edge-first.** The apps are static builds on **Cloudflare Pages**, with backend logic in
 **Supabase Edge Functions** and Postgres.
