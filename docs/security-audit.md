@@ -21,4 +21,4 @@ Row-Level Security limited writes to a store's own row, but nothing restricted w
 
 ## A process bug: the database and git disagreed
 
-Some earlier fixes had been applied straight to the database and never committed as migrations, so the schema in git no longer matched the deployed one. I wrote the missing migrations so the repository describes what is running.
+Some earlier fixes had been applied straight to the database and never committed as migrations, so the schema in git no longer matched the deployed one. I wrote the missing migrations for those fixes, so they are now in git.

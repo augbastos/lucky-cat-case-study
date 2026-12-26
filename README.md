@@ -11,7 +11,7 @@ Ordering and counter software for small restaurants and takeaways: customers ord
 
 **The problem.** An ordering site, a stock spreadsheet and a staff rota that do not talk to each other.<br>
 **What I built.** Two apps on one backend. Customers order in **Tillr**; the shop runs orders, menu, stock, rota and payroll in **Ownly**. I designed and built it as one developer, directing AI coding agents (Claude Code, Codex).<br>
-**The decision that shapes it.** One database serves every restaurant, and the database itself keeps each one's data apart (Postgres Row-Level Security), not only the app code. My own security review found [three ways around that](#security), now closed.
+**The decision that shapes it.** One database serves every restaurant, and the database itself keeps each one's data apart (Postgres Row-Level Security), not only the app code. My own security review found [three holes in the database permissions](#security), now closed.
 
 **[Order in the Tillr demo](https://luckycat.ie/demo/tillr)** · **[See it arrive in the Ownly demo](https://luckycat.ie/demo/ownly)** · [Product page](https://luckycat.ie/restaurants) · [hello@augbastos.dev](mailto:hello@augbastos.dev)
 
@@ -83,7 +83,7 @@ flowchart TD
 - **What broke:** finishing a demo order created an anonymous user and order rows in production. With writes blocked, the visitor got an error instead of a confirmation.
 - **Why:** the demo went through the same checkout calls as a real order.
 - **What I changed:** the demo checkout now runs entirely in the browser and hands the order to the Ownly demo through local storage.
-- **How I proved it:** a test checks that the demo checkout module does not import the database client. A network log of a full demo order on the public site shows no write request and no call to the database API.
+- **How I proved it:** a test checks that the demo checkout module does not import the database client. A network log of a full demo order on the public site shows no order or account being written. Visit analytics are sent only if you allow them.
 
 ## Security
 
