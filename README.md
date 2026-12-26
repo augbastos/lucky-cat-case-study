@@ -13,7 +13,7 @@ A write-up of how Lucky Cat is built. Lucky Cat is a multi-tenant SaaS I designe
 
 > The system is deployed. Stripe is in live mode, and the card payment was tested end to
 > end with a real €1 payment of my own. The architecture, the security review and the
-> migration drift described below all come from that deployed system.
+> migration drift described in this repository all come from that deployed system.
 
 ## What it does
 
@@ -66,8 +66,8 @@ future tenant, selected by an environment variable per deployment.
 **Payments on a live rail.** Stripe **Connect** is wired to take the customer's card and
 split it — a platform fee to Lucky Cat, the rest to the restaurant — reconciled by signed
 webhooks. Stripe is in live mode and the card rail has been exercised end to end with a
-real €1 payment of my own; the split to a connected account is tested with simulated
-payments.
+real €1 payment of my own; the split to a connected account is covered by
+automated tests against a mocked Stripe.
 
 **Edge-first.** The apps are static builds on **Cloudflare Pages**, with backend logic in
 **Supabase Edge Functions** and Postgres.
